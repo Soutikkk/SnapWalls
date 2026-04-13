@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wallpaper Downloader</title>
+    <!-- Basic Custom Styling (No heavy frameworks used) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <h1>Wallpaper Downloader</h1>
+            <p>Find and download high-quality original wallpapers for free.</p>
+        </header>
+
+        <!-- Search Section -->
+        <form action="/" method="GET" class="search-form" id="searchForm">
+            <input 
+                type="text" 
+                name="query" 
+                placeholder="Search wallpapers (e.g. nature, cars, abstract)..." 
+                value="{{ query or '' }}" 
+                required
+            >
+            <button type="submit" id="searchBtn">
+                <span id="btnText">Search</span>
+                <div class="btn-spinner" id="btnSpinner" style="display: none;"></div>
+            </button>
+        </form>
+
+        <!-- Loading Spinner (Shown on Submit) -->
+        <div class="loader-container" id="loaderContainer" style="display: none;">
+            <div class="loader"></div>
+            <p>Fetching beautiful images...</p>
+        </div>
+
+        <main id="mainContent">
+            <!-- Error Handling -->
+            {% if error %}
+                <div class="error-msg">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                    {{ error }}
+                </div>
+            {% endif %}
+
+            <!-- Image Grid -->
+            {% if images %}
+                <div class="grid">
+                    {% for image in images %}
+                        <div class="card">
+                            <img src="{{ image.url }}" alt="{{ image.alt }}" loading="lazy">
+                            <div class="card-overlay">
+                                <!-- Triggers the backend Flask route to download the image file -->
+                                <a href="/download?url={{ image.download_url }}&id={{ image.id }}" class="download-btn" title="Download Image">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                                    Download
+                                </a>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </main>
+    </div>
+
+    <!-- Script to toggle the loading animation -->
+    <script>
+        document.getElementById('searchForm').addEventListener('submit', function() {
+            // Hide main content while loading
+            document.getElementById('mainContent').style.display = 'none';
+            // Show full screen loader
+            document.getElementById('loaderContainer').style.display = 'flex';
+            // Disable button to prevent multiple submissions
+            document.getElementById('searchBtn').disabled = true;
+            document.getElementById('btnText').style.display = 'none';
+            document.getElementById('btnSpinner').style.display = 'inline-block';
+        });
+    </script>
+</body>
+</html>
