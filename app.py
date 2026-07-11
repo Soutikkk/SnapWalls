@@ -1,85 +1,155 @@
 import os
+import logging
+from urllib.parse import quote
+
 import requests
-from flask import Flask, render_template, request, Response
+from dotenv import load_dotenv
+from flask import Flask, Response, render_template, request
+
+load_dotenv()
 
 app = Flask(__name__)
 
-# To use Unsplash API, you need an API key. 
-# Get one by signing up at https://unsplash.com/developers
-# For demonstration purposes, replace the default value with your API Key
-UNSPLASH_ACCESS_KEY = os.environ.get("UNSPLASH_API_KEY", "YOUR_UNSPLASH_API_KEY")
+logging.basicConfig(level=logging.INFO)
 
-@app.route("/", methods=["GET"])
+UNSPLASH_ACCESS_KEY = os.getenv("UNSPLASH_API_KEY")
+
+UNSPLASH_SEARCH_URL = "https://api.unsplash.com/search/photos"
+
+session = requests.Session()
+session.headers.update({
+    "Accept-Version": "v1",
+    "User-Agent": "WallpaperDownloader/1.0"
+})
+
+
+def search_images(query: str, per_page: int = 15):
+    """
+    Search wallpapers from Unsplash.
+    Returns (images, error)
+    """
+
+    if not UNSPLASH_ACCESS_KEY:
+        return [], "Unsplash API key is missing."
+
+    params = {
+        "query": query,
+        "per_page": per_page,
+        "client_id": UNSPLASH_ACCESS_KEY
+    }
+
+    try:
+        response = session.get(
+            UNSPLASH_SEARCH_URL,
+            params=params,
+            timeout=15
+        )
+
+        response.raise_for_status()
+
+        data = response.json()
+
+        images = []
+
+        for item in data.get("results", []):
+
+            images.append({
+                "id": item["id"],
+                "thumb": item["urls"]["small"],
+                "regular": item["urls"]["regular"],
+                "full": item["urls"]["full"],
+                "download": item["links"]["download"],
+                "alt": item.get("alt_description") or "Wallpaper"
+            })
+
+        if not images:
+            return [], f"No wallpapers found for '{query}'."
+
+        return images, None
+
+    except requests.exceptions.HTTPError:
+
+        code = response.status_code
+
+        if code == 401:
+            return [], "Invalid Unsplash API key."
+
+        if code == 403:
+            return [], "Unsplash rate limit exceeded."
+
+        return [], f"Unsplash API returned status code {code}."
+
+    except requests.exceptions.Timeout:
+        return [], "Connection timed out."
+
+    except requests.exceptions.RequestException as e:
+        logging.exception(e)
+        return [], "Unable to connect to Unsplash."
+
+
+@app.route("/")
 def index():
-    query = request.args.get("query")
+
+    query = request.args.get("query", "").strip()
+
     images = []
     error = None
 
     if query:
-        # Check if user forgot to set their API key
-        if UNSPLASH_ACCESS_KEY == "YOUR_UNSPLASH_API_KEY":
-            error = "Please configure your Unsplash API Key in app.py to fetch images."
-            return render_template("index.html", images=images, query=query, error=error)
+        images, error = search_images(query)
 
-        # Unsplash API endpoint
-        url = f"https://api.unsplash.com/search/photos?query={query}&client_id={UNSPLASH_ACCESS_KEY}&per_page=15"
-        
-        try:
-            response = requests.get(url, timeout=10)
-            if response.status_code == 200:
-                data = response.json()
-                results = data.get("results", [])
-                
-                if not results:
-                    error = f"No results found for '{query}'."
-                else:
-                    for item in results:
-                        images.append({
-                            "id": item["id"],
-                            "url": item["urls"]["regular"],         # Display size
-                            "download_url": item["urls"]["full"],   # Full resolution for download
-                            "alt": item.get("alt_description") or "Wallpaper image"
-                        })
-            elif response.status_code == 401:
-                error = "API Error: Unauthorized. Please check your Unsplash API Key."
-            elif response.status_code == 403:
-                error = "API Error: Rate Limit Exceeded. You have made too many requests."
-            else:
-                error = f"API Error: Failed to fetch images (Status Code {response.status_code})."
-        except requests.exceptions.RequestException as e:
-            error = f"Error connecting to the Unsplash API: {e}"
+    return render_template(
+        "index.html",
+        images=images,
+        query=query,
+        error=error
+    )
 
-    return render_template("index.html", images=images, query=query, error=error)
 
 @app.route("/download")
 def download():
-    """
-    Downloads the image locally directly from the image URL via Flask so we can force a download header.
-    """
-    image_url = request.args.get("url")
+
+    image_url = request.args.get("url", "").strip()
     image_id = request.args.get("id", "wallpaper")
-    
+
     if not image_url:
-        return "Image URL is missing", 400
+        return "Missing image URL.", 400
 
     try:
-        # Stream the image to easily handle large files and memory footprint
-        img_response = requests.get(image_url, stream=True, timeout=10)
-        
-        if img_response.status_code == 200:
-            content_type = img_response.headers.get('Content-Type', 'image/jpeg')
-            
-            return Response(
-                img_response.iter_content(chunk_size=10*1024),
-                content_type=content_type,
-                headers={"Content-Disposition": f"attachment; filename={image_id}.jpg"}
-            )
-        else:
-            return f"Failed to download image from source (Status: {img_response.status_code})", 500
-    except Exception as e:
-        return f"Download Error: {str(e)}", 500
+
+        response = session.get(
+            image_url,
+            stream=True,
+            timeout=20
+        )
+
+        response.raise_for_status()
+
+        filename = quote(image_id) + ".jpg"
+
+        return Response(
+            response.iter_content(8192),
+            content_type=response.headers.get(
+                "Content-Type",
+                "image/jpeg"
+            ),
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-cache"
+            }
+        )
+
+    except requests.exceptions.RequestException:
+        return "Unable to download image.", 500
 
 
 if __name__ == "__main__":
-    print("WARNING: Make sure to replace YOUR_UNSPLASH_API_KEY with your actual Unsplash Access Key.")
-    app.run(debug=True, port=5000)
+
+    if not UNSPLASH_ACCESS_KEY:
+        logging.warning("UNSPLASH_API_KEY not found.")
+
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=True
+    )
